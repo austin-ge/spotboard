@@ -1,5 +1,7 @@
 import type { SurfaceWind } from "./winds/types";
 
+export const MPH_TO_KTS = 0.868976;
+
 /** Anything older than this means the station or the Pi has stopped reporting. */
 export const SURFACE_STALE_MS = 2 * 60 * 1000;
 

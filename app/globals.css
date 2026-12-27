@@ -57,3 +57,50 @@ body {
     animation: none;
   }
 }
+
+/* Map markers */
+.green-light {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #76ff03;
+  border: 3px solid #0c1018;
+  box-shadow: 0 0 0 2px #76ff03;
+}
+.green-light-label,
+.ground-wind {
+  font-size: 14px;
+  line-height: 1.3;
+  color: #fff;
+  background: rgb(12 16 24 / 0.82);
+  border-radius: 8px;
+  padding: 5px 9px;
+  white-space: nowrap;
+}
+.green-light-label {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.green-light-label strong {
+  display: block;
+  color: #76ff03;
+}
+.green-light-label.above {
+  bottom: 22px;
+}
+.green-light-label.below {
+  top: 22px;
+}
+.ground-wind {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-weight: 600;
+}
+@media (min-width: 96rem) {
+  .green-light-label,
+  .ground-wind {
+    font-size: 20px;
+  }
+}

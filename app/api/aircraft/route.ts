@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
-import { DZ, JUMP_PLANES } from "@/lib/config";
+import { CONFIG, DZ, JUMP_PLANES } from "@/lib/config";
+import { isOnJumpRun } from "@/lib/adsb/flight";
 import { tailNumberToHex } from "@/lib/adsb/nnumber";
-import type { AircraftData, AircraftPosition, ReadsbResponse } from "@/lib/adsb/types";
+import type { AircraftData, AircraftPosition, JumpRunSpeed, ReadsbResponse } from "@/lib/adsb/types";
+import { distanceMiles } from "@/lib/geo";
+import { recentWinds } from "@/lib/winds/forecast";
+import { computeJumpRun } from "@/lib/winds/jumprun";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +15,9 @@ const MAX_POSITION_AGE_SEC = 60;
 const MAX_FEED_AGE_SEC = 30;
 
 const tailByHex = new Map(JUMP_PLANES.map((tail) => [tailNumberToHex(tail), tail]));
+
+/** Kept while the server runs; a display polling the board keeps it up to date */
+let lastJumpRun: JumpRunSpeed | null = null;
 
 export async function GET() {
   let data: ReadsbResponse;
@@ -28,6 +35,9 @@ export async function GET() {
     return NextResponse.json({ error: "Plane tracking unavailable" }, { status: 502 });
   }
 
+  const winds = recentWinds();
+  const jumpRun = winds && computeJumpRun(winds.layers, CONFIG);
+
   const aircraft: AircraftPosition[] = [];
   for (const ac of data.aircraft) {
     if (ac.lat == null || ac.lon == null) continue;
@@ -37,7 +47,7 @@ export async function GET() {
     const nearby =
       Math.abs(ac.lat - DZ.lat) < NEARBY_DEG && Math.abs(ac.lon - DZ.lon) < NEARBY_DEG;
     if (!isJumpPlane && !nearby) continue;
-    aircraft.push({
+    const position: AircraftPosition = {
       hex,
       tailNumber: tailByHex.get(hex),
       lat: ac.lat,
@@ -47,7 +57,20 @@ export async function GET() {
       trackDeg: ac.track ?? null,
       verticalRateFpm: ac.baro_rate ?? null,
       isJumpPlane,
-    });
+      onJumpRun: false,
+    };
+    aircraft.push(position);
+
+    const miles = distanceMiles([ac.lon, ac.lat], [DZ.lon, DZ.lat]);
+    if (isJumpPlane && jumpRun && isOnJumpRun(position, miles, jumpRun, CONFIG)) {
+      position.onJumpRun = true;
+      lastJumpRun = {
+        tailNumber: tailByHex.get(hex)!,
+        actualKts: Math.round(position.groundSpeedKts!),
+        predictedKts: jumpRun.groundSpeedKts,
+        at: Date.now(),
+      };
+    }
   }
-  return NextResponse.json({ aircraft } satisfies AircraftData);
+  return NextResponse.json({ aircraft, lastJumpRun } satisfies AircraftData);
 }

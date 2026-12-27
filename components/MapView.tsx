@@ -6,7 +6,9 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import type { AircraftPosition } from "@/lib/adsb/types";
 import { CONFIG, DZ, MAP_ZONES } from "@/lib/config";
 import { destinationPoint } from "@/lib/geo";
-import type { JumpRunResult } from "@/lib/winds/types";
+import { MPH_TO_KTS } from "@/lib/surface";
+import { describeOffset, windColor } from "@/lib/winds/display";
+import type { JumpRunResult, SurfaceWind } from "@/lib/winds/types";
 
 const DZ_POINT: [number, number] = [DZ.lon, DZ.lat];
 const TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
@@ -64,18 +66,82 @@ function drawZones(map: mapboxgl.Map) {
   }));
 }
 
+/** Ends of the planned jump run */
+function jumpRunLine({ headingTrueDeg, offsetMiles, crossOffsetMiles }: JumpRunResult) {
+  const abeam = destinationPoint(DZ_POINT, headingTrueDeg + 90, crossOffsetMiles);
+  const greenLight = destinationPoint(abeam, headingTrueDeg, offsetMiles);
+  const end = destinationPoint(greenLight, headingTrueDeg, CONFIG.drift.jumpRunLengthMiles);
+  return { greenLight, end };
+}
+
+/** Show the DZ, landing areas and the whole jump run */
+function fitView(map: mapboxgl.Map, jumpRun: JumpRunResult | null) {
+  const { clientWidth, clientHeight } = map.getContainer();
+  if (!clientWidth || !clientHeight) return; // hidden on phones
+  const bounds = new mapboxgl.LngLatBounds(DZ_POINT, DZ_POINT);
+  MAP_ZONES.forEach((z) => z.outline.forEach((p) => bounds.extend(p)));
+  if (jumpRun) {
+    const { greenLight, end } = jumpRunLine(jumpRun);
+    bounds.extend(greenLight).extend(end);
+  }
+  const padding = Math.min(clientWidth, clientHeight) * 0.27;
+  map.fitBounds(bounds, { padding, maxZoom: 14.5, animate: false });
+}
+
+/** Label with a dot at the green light point */
+const labelAbove = ({ headingTrueDeg }: JumpRunResult) => headingTrueDeg > 90 && headingTrueDeg < 270;
+
+function greenLightMarker(jumpRun: JumpRunResult): mapboxgl.Marker {
+  const { along, across } = describeOffset(jumpRun);
+  const el = document.createElement("div");
+  el.className = "green-light";
+  const label = document.createElement("div");
+  // Keep the label off the line: the run leaves the dot along its track
+  label.className = `green-light-label ${labelAbove(jumpRun) ? "above" : "below"}`;
+  const title = document.createElement("strong");
+  title.textContent = "Green light";
+  const words = (part: typeof along) =>
+    (part.value === "0.0 mi" ? part.label : `${part.value} ${part.label}`).replace("light ", "");
+  label.append(title, words(along), document.createElement("br"), words(across));
+  el.append(label);
+  return new mapboxgl.Marker({ element: el }).setLngLat(jumpRunLine(jumpRun).greenLight);
+}
+
+/** Arrow beside the DZ pointing the way the wind blows, clear of the jump run and its label */
+function groundWindMarker(
+  { speedMph, gustMph, directionDeg }: SurfaceWind,
+  jumpRun: JumpRunResult | null
+): mapboxgl.Marker {
+  const color = windColor(Math.max(speedMph, gustMph ?? 0) * MPH_TO_KTS);
+  const el = document.createElement("div");
+  el.className = "ground-wind";
+  if (directionDeg !== null) {
+    el.innerHTML =
+      `<svg viewBox="0 0 24 24" width="44" height="44" style="transform:rotate(${Number(directionDeg)}deg)">` +
+      `<path d="M12 2V22M12 22L6 16M12 22L18 16" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+  const text = document.createElement("div");
+  text.textContent = `${Math.round(speedMph)} mph`;
+  el.append(text);
+  // Off to the side of the run, on the opposite side from the green light label
+  const track = ((jumpRun?.headingTrueDeg ?? 0) * Math.PI) / 180;
+  const side: [number, number] = [Math.cos(track), Math.sin(track)];
+  const wantUp = !jumpRun || !labelAbove(jumpRun);
+  const flip = side[1] < 0 === wantUp ? 1 : -1;
+  const distance = window.innerWidth < 768 ? 75 : 120;
+  const offset: [number, number] = [side[0] * flip * distance, side[1] * flip * distance];
+  return new mapboxgl.Marker({ element: el, offset }).setLngLat(DZ_POINT);
+}
+
 function drawJumpRun(map: mapboxgl.Map, jumpRun: JumpRunResult | null) {
   if (!jumpRun) {
     setFeatures(map, "jump-run", []);
     setFeatures(map, "jump-run-arrow", []);
     return;
   }
-  const { headingTrueDeg: headingDeg, offsetMiles, crossOffsetMiles } = jumpRun;
-  const abeam = destinationPoint(DZ_POINT, headingDeg + 90, crossOffsetMiles);
-  const greenLight = destinationPoint(abeam, headingDeg, offsetMiles);
-  const end = destinationPoint(greenLight, headingDeg, CONFIG.drift.jumpRunLengthMiles);
+  const { greenLight, end } = jumpRunLine(jumpRun);
   setFeatures(map, "jump-run", [line([greenLight, end])]);
-  setFeatures(map, "jump-run-arrow", [point(end, { bearing: headingDeg })]);
+  setFeatures(map, "jump-run-arrow", [point(end, { bearing: jumpRun.headingTrueDeg })]);
 }
 
 function drawAircraft(map: mapboxgl.Map, aircraft: AircraftPosition[]) {
@@ -99,9 +165,11 @@ function drawAircraft(map: mapboxgl.Map, aircraft: AircraftPosition[]) {
 interface MapViewProps {
   jumpRun: JumpRunResult | null;
   aircraft: AircraftPosition[] | null;
+  /** Current reading only; null when the station is offline */
+  groundWind: SurfaceWind | null;
 }
 
-export default function MapView({ jumpRun, aircraft }: MapViewProps) {
+export default function MapView({ jumpRun, aircraft, groundWind }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   /** Set once the style and our layers are in place, so nothing is drawn too early and lost */
   const [map, setMap] = useState<mapboxgl.Map | null>(null);
@@ -115,13 +183,14 @@ export default function MapView({ jumpRun, aircraft }: MapViewProps) {
       container: containerRef.current,
       style: DZ.mapStyle,
       center: DZ_POINT,
-      zoom: window.innerWidth < 768 ? 12.3 : 13.5,
+      zoom: 13,
+      // North stays up so the wind arrow always points the right way
+      dragRotate: false,
+      pitchWithRotate: false,
+      touchPitch: false,
     });
+    map.touchZoomRotate.disableRotation();
     new mapboxgl.Marker({ color: "#ef4444", scale: 0.7 }).setLngLat(DZ_POINT).addTo(map);
-
-    // On phones the map starts hidden, so it has to be measured again once shown
-    const resizer = new ResizeObserver(() => map.resize());
-    resizer.observe(containerRef.current);
 
     map.on("load", async () => {
       await Promise.all([
@@ -333,15 +402,34 @@ export default function MapView({ jumpRun, aircraft }: MapViewProps) {
 
     return () => {
       removed = true;
-      resizer.disconnect();
       setMap(null);
       map.remove();
     };
   }, []);
 
   useEffect(() => {
-    if (map) drawJumpRun(map, jumpRun);
+    if (!map) return;
+    drawJumpRun(map, jumpRun);
+    fitView(map, jumpRun);
+    const marker = jumpRun && greenLightMarker(jumpRun).addTo(map);
+
+    // On phones the map starts hidden, so measure and fit it again once shown
+    const resizer = new ResizeObserver(() => {
+      map.resize();
+      fitView(map, jumpRun);
+    });
+    resizer.observe(map.getContainer());
+    return () => {
+      resizer.disconnect();
+      marker?.remove();
+    };
   }, [map, jumpRun]);
+
+  useEffect(() => {
+    if (!map || !groundWind) return;
+    const marker = groundWindMarker(groundWind, jumpRun).addTo(map);
+    return () => void marker.remove();
+  }, [map, groundWind, jumpRun]);
 
   useEffect(() => {
     if (map) drawAircraft(map, aircraft ?? []);

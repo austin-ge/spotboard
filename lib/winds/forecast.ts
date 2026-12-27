@@ -93,6 +93,11 @@ export function parseForecast(
 
 let cached: WindsData | null = null;
 
+/** The last forecast fetched, without waiting for a new one; null if none in the past 2 hours. */
+export function recentWinds(): WindsData | null {
+  return cached && Date.now() - cached.fetchedAt < 2 * 60 * 60 * 1000 ? cached : null;
+}
+
 /** Current winds aloft over the DZ, fetched at most every 15 minutes. */
 export async function getWinds(): Promise<WindsData> {
   if (cached && Date.now() - cached.fetchedAt < CACHE_MS) return cached;

@@ -11,11 +11,22 @@ export interface AircraftPosition {
   trackDeg: number | null;
   verticalRateFpm: number | null;
   isJumpPlane: boolean;
+  onJumpRun: boolean;
+}
+
+export interface JumpRunSpeed {
+  tailNumber: string;
+  actualKts: number;
+  predictedKts: number;
+  /** unix ms */
+  at: number;
 }
 
 /** Response from /api/aircraft */
 export interface AircraftData {
   aircraft: AircraftPosition[];
+  /** The latest real jump run we saw, to compare with the prediction */
+  lastJumpRun: JumpRunSpeed | null;
 }
 
 /** The parts of readsb's aircraft.json we use */

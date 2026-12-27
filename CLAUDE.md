@@ -18,7 +18,11 @@ Next.js 16 (App Router), React 19, TypeScript, Mapbox GL JS, Tailwind CSS 4. Dep
 - `lib/winds/jumprun.ts`: heading, offsets, ground speed, separation
 - `lib/surface.ts`, `lib/adsb/`: weather station and plane data
 - `components/`: `Board` (page), `panels` (sidebar), `MapView`
-- `app/api/`: `winds`, `surface`, `aircraft`, `health`, `spot/skydive-midwest`
+- `app/api/`: `winds`, `surface`, `metar`, `aircraft`, `health`, `spot/skydive-midwest`
+
+## Screens
+
+Tailwind's `2xl` styles are the 1080p hangar display, which must fit without scrolling and read from a distance. Smaller sizes are phones and laptops. Map labels are HTML markers in `MapView`, styled in `globals.css`.
 
 ## Rules that matter
 
@@ -32,6 +36,7 @@ Next.js 16 (App Router), React 19, TypeScript, Mapbox GL JS, Tailwind CSS 4. Dep
 
 - Winds aloft: Open-Meteo GFS, cached 15 minutes on the server
 - Ground wind: WS-5000 station, Pi, Wind Board API (`WEATHER_URL`), then `/api/surface`
+- Airport reports: METARs for `METAR_STATIONS` from aviationweather.gov, cached 2 minutes
 - Planes: Pi feeder sends Beast TCP (port 30004) to the `readsb` container (`READSB_URL`)
 
 Environment variables are in `.env.example`. `NEXT_PUBLIC_MAPBOX_TOKEN` is a build argument.

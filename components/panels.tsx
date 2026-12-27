@@ -1,13 +1,13 @@
 "use client";
 
-import type { AircraftPosition } from "@/lib/adsb/types";
-import { JUMP_PLANES } from "@/lib/config";
+import { describeFlight } from "@/lib/adsb/flight";
+import type { AircraftData } from "@/lib/adsb/types";
+import { CONFIG, METAR_STATIONS } from "@/lib/config";
 import { timeAgo, useNow } from "@/lib/hooks/useNow";
-import { SURFACE_STALE_MS } from "@/lib/surface";
-import { cardinal, windColor } from "@/lib/winds/display";
+import { METAR_OLD_MS, type Metar } from "@/lib/metar";
+import { MPH_TO_KTS, SURFACE_STALE_MS } from "@/lib/surface";
+import { cardinal, describeOffset, windColor } from "@/lib/winds/display";
 import type { JumpRunResult, SurfaceWind, WindLayer } from "@/lib/winds/types";
-
-const MPH_TO_KTS = 0.868976;
 
 function Section({
   title,
@@ -21,8 +21,8 @@ function Section({
   return (
     <section className="space-y-3 2xl:space-y-2">
       <div className="flex items-baseline justify-between">
-        <h2 className="text-sm 2xl:text-base font-semibold text-slate-400">{title}</h2>
-        {aside && <span className="text-xs 2xl:text-sm text-slate-400">{aside}</span>}
+        <h2 className="text-sm 2xl:text-lg font-semibold text-slate-400">{title}</h2>
+        {aside && <span className="text-xs 2xl:text-base text-slate-400">{aside}</span>}
       </div>
       {children}
     </section>
@@ -32,24 +32,30 @@ function Section({
 function Stat({ value, label }: { value: string; label: string }) {
   return (
     <div className="text-center rounded-lg bg-white/[0.04] px-1 py-3 2xl:py-2">
-      <div className="text-xl font-mono font-semibold text-white tabular-nums">{value}</div>
-      <div className="text-xs text-slate-400 mt-0.5">{label}</div>
+      <div className="text-xl 2xl:text-3xl font-mono font-semibold text-white tabular-nums">{value}</div>
+      <div className="text-xs 2xl:text-base text-slate-400 mt-0.5">{label}</div>
     </div>
   );
 }
 
 function Note({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-lg bg-white/[0.03] py-4 text-center text-sm text-slate-400">{children}</p>;
+  return <p className="rounded-lg bg-white/[0.03] py-4 2xl:py-3 text-center text-sm 2xl:text-lg text-slate-400">{children}</p>;
 }
 
 /** Arrow pointing the way the wind is blowing */
-function WindArrow({ directionDeg, color, size = 20 }: { directionDeg: number; color: string; size?: number }) {
+function WindArrow({
+  directionDeg,
+  color,
+  className = "w-5 h-5",
+}: {
+  directionDeg: number;
+  color: string;
+  className?: string;
+}) {
   return (
     <svg
-      width={size}
-      height={size}
       viewBox="0 0 24 24"
-      className="shrink-0"
+      className={`shrink-0 ${className}`}
       style={{ transform: `rotate(${directionDeg}deg)` }}
       aria-hidden
     >
@@ -83,6 +89,8 @@ export function WindsStatus({ fetchedAt, failed }: { fetchedAt: number | null; f
   );
 }
 
+const HERO = "leading-none font-mono font-bold tabular-nums tracking-tight";
+
 export function JumpRun({ jumpRun, failed }: { jumpRun: JumpRunResult | null; failed: boolean }) {
   if (!jumpRun) {
     return (
@@ -91,30 +99,32 @@ export function JumpRun({ jumpRun, failed }: { jumpRun: JumpRunResult | null; fa
       </Section>
     );
   }
-  const { headingDeg, headingMode, offsetMiles, crossOffsetMiles } = jumpRun;
-  const side = Math.abs(crossOffsetMiles).toFixed(1);
+  const { headingDeg, headingMode, separationSeconds, groundSpeedKts } = jumpRun;
+  const { along, across } = describeOffset(jumpRun);
   return (
     <Section
       title="Jump run"
       aside={headingMode === "FIXED" ? "Fixed track" : headingMode === "RUNWAY" ? "Runway track" : undefined}
     >
-      <div className="text-center py-1">
-        <div className="text-6xl 2xl:text-7xl leading-none font-mono font-bold text-[#76ff03] tabular-nums tracking-tight glow-accent">
-          {String(headingDeg).padStart(3, "0")}&deg;
+      <div className="flex items-end justify-between">
+        <div>
+          <div className={`${HERO} text-7xl 2xl:text-9xl text-[#76ff03] glow-accent`}>
+            {String(headingDeg).padStart(3, "0")}&deg;
+          </div>
+          <div className="text-sm 2xl:text-xl text-slate-300 mt-2 2xl:mt-0">Magnetic track, {cardinal(headingDeg)}</div>
         </div>
-        <div className="text-sm 2xl:text-lg text-slate-400 mt-2">GPS track {cardinal(headingDeg)}, magnetic</div>
+        <div className="text-right">
+          <div className={`${HERO} text-5xl 2xl:text-8xl text-white`}>
+            {separationSeconds}
+            <span className="text-2xl 2xl:text-5xl text-slate-400">s</span>
+          </div>
+          <div className="text-sm 2xl:text-xl text-slate-300 mt-2 2xl:mt-0">between groups</div>
+        </div>
       </div>
-      <div className="grid grid-cols-2 2xl:grid-cols-4 gap-2">
-        <Stat
-          value={`${offsetMiles > 0 ? "+" : ""}${offsetMiles.toFixed(1)} mi`}
-          label={offsetMiles < 0 ? "light before DZ" : "light past DZ"}
-        />
-        <Stat
-          value={`${side} mi`}
-          label={side === "0.0" ? "over the DZ" : crossOffsetMiles > 0 ? "right of DZ" : "left of DZ"}
-        />
-        <Stat value={`${jumpRun.groundSpeedKts} kt`} label="ground speed" />
-        <Stat value={`${jumpRun.separationSeconds} s`} label="between groups" />
+      <div className="grid grid-cols-3 gap-2 pt-1">
+        <Stat {...along} />
+        <Stat {...across} />
+        <Stat value={`${groundSpeedKts} kt`} label="ground speed" />
       </div>
     </Section>
   );
@@ -141,15 +151,15 @@ export function SurfaceWindCard({ reading, failed }: { reading: SurfaceWind | nu
   const color = windColor(Math.max(speedMph, gustMph ?? 0) * MPH_TO_KTS);
   return (
     <Section title="Ground wind" aside="Live from the DZ station">
-      <div className="flex items-center gap-4 rounded-lg bg-white/[0.04] px-4 py-3">
-        {directionDeg !== null && <WindArrow directionDeg={directionDeg} color={color} size={40} />}
+      <div className="flex items-center gap-4 rounded-lg bg-white/[0.04] px-4 py-3 2xl:py-2">
+        {directionDeg !== null && <WindArrow directionDeg={directionDeg} color={color} className="w-10 h-10 2xl:w-16 2xl:h-16" />}
         <div className="font-mono tabular-nums">
-          <span className="text-4xl 2xl:text-5xl font-bold" style={{ color }}>
+          <span className="text-5xl 2xl:text-7xl leading-none font-bold" style={{ color }}>
             {Math.round(speedMph)}
           </span>
-          <span className="ml-1.5 text-sm text-slate-400">mph</span>
+          <span className="ml-1.5 text-sm 2xl:text-2xl text-slate-400">mph</span>
         </div>
-        <div className="ml-auto text-right text-sm 2xl:text-lg text-slate-300 tabular-nums">
+        <div className="ml-auto text-right text-sm 2xl:text-2xl text-slate-200 tabular-nums">
           {gustMph !== null && <div>gust {Math.round(gustMph)} mph</div>}
           {directionDeg !== null && (
             <div>
@@ -162,42 +172,106 @@ export function SurfaceWindCard({ reading, failed }: { reading: SurfaceWind | nu
   );
 }
 
-export function JumpPlanes({ aircraft, failed }: { aircraft: AircraftPosition[] | null; failed: boolean }) {
-  if (JUMP_PLANES.length === 0) {
-    return (
-      <Section title="Jump planes">
-        <Note>No tail numbers set up yet</Note>
-      </Section>
-    );
-  }
-  const planes = (aircraft ?? []).filter((ac) => ac.isJumpPlane);
-  if (planes.length === 0) {
-    return (
-      <Section title="Jump planes">
-        <Note>{failed ? "Plane tracking offline" : aircraft ? "None in the air" : "Looking for planes"}</Note>
-      </Section>
-    );
-  }
+export function JumpPlanes({ data, failed }: { data: AircraftData | null; failed: boolean }) {
+  const now = useNow();
+  const planes = data?.aircraft.filter((ac) => ac.isJumpPlane) ?? [];
+  const last = data?.lastJumpRun;
+  const lastRun =
+    last && `${last.actualKts} kt actual, ${last.predictedKts} predicted, ${last.tailNumber} ${timeAgo(last.at, now)}`;
   return (
     <Section title="Jump planes">
-      {planes.map((ac) => (
-        <div key={ac.hex} className="rounded-lg bg-white/[0.04] px-4 py-3 font-mono tabular-nums">
-          <div className="flex items-baseline justify-between">
-            <span className="font-semibold text-[#00e5ff]">{ac.tailNumber ?? ac.hex.toUpperCase()}</span>
-            {ac.verticalRateFpm !== null && Math.abs(ac.verticalRateFpm) >= 50 && (
-              <span className="text-xs text-slate-400">
-                {ac.verticalRateFpm > 0 ? "↑" : "↓"} {Math.abs(Math.round(ac.verticalRateFpm)).toLocaleString()} fpm
+      {lastRun && <p className="text-sm 2xl:text-lg text-slate-300 tabular-nums">Last jump run: {lastRun}</p>}
+      {planes.length === 0 && (
+        <Note>{failed ? "Plane tracking offline" : data ? "None in the air" : "Looking for planes"}</Note>
+      )}
+      <div className="grid 2xl:grid-cols-2 gap-2 empty:hidden">
+        {planes.map((ac) => (
+          <div key={ac.hex} className="rounded-lg bg-white/[0.04] px-4 2xl:px-3 py-3 2xl:py-1.5 tabular-nums">
+            <div className="flex items-baseline justify-between">
+              <span className="font-mono text-base 2xl:text-xl font-semibold text-[#00e5ff]">
+                {ac.tailNumber ?? ac.hex.toUpperCase()}
               </span>
-            )}
+              <span className={`text-sm 2xl:text-lg ${ac.onJumpRun ? "font-semibold text-[#76ff03]" : "text-slate-200"}`}>
+                {ac.onJumpRun ? "On jump run" : describeFlight(ac, CONFIG)}
+              </span>
+            </div>
+            <div className="font-mono text-lg 2xl:text-2xl font-semibold text-white">
+              {ac.altitudeFt === null ? "On the ground" : ac.altitudeFt.toLocaleString()}
+              {ac.altitudeFt !== null && <span className="text-xs 2xl:text-base font-normal text-slate-400"> ft MSL</span>}
+              <span className="ml-4">{ac.groundSpeedKts === null ? "—" : Math.round(ac.groundSpeedKts)}</span>
+              <span className="text-xs 2xl:text-base font-normal text-slate-400"> kt</span>
+            </div>
           </div>
-          <div className="mt-1 text-lg 2xl:text-2xl font-semibold text-white">
-            {ac.altitudeFt === null ? "—" : ac.altitudeFt.toLocaleString()}
-            <span className="text-xs font-normal text-slate-400"> ft MSL</span>
-            <span className="ml-4">{ac.groundSpeedKts === null ? "—" : Math.round(ac.groundSpeedKts)}</span>
-            <span className="text-xs font-normal text-slate-400"> kt</span>
-          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+const CATEGORY_COLORS: Record<string, string> = {
+  VFR: "text-emerald-400",
+  MVFR: "text-sky-400",
+  IFR: "text-red-400",
+  LIFR: "text-fuchsia-400",
+};
+
+function metarWind({ windKts, gustKts, windDirectionDeg, windVariable }: Metar): string {
+  if (windKts === null) return "Wind not reported";
+  if (windKts === 0) return "Calm";
+  const from = windVariable
+    ? "Variable"
+    : windDirectionDeg === null
+      ? "Direction unknown"
+      : `${String(windDirectionDeg).padStart(3, "0")}°`;
+  return `${from} ${windKts}${gustKts === null ? "" : `, gust ${gustKts}`} kt`;
+}
+
+export function Metars({ metars, failed }: { metars: Metar[] | null; failed: boolean }) {
+  const now = useNow();
+  return (
+    <Section title="Airport reports">
+      {metars === null ? (
+        <Note>{failed ? "METARs unavailable" : "Loading METARs"}</Note>
+      ) : (
+        <div className="grid 2xl:grid-cols-2 gap-2">
+          {METAR_STATIONS.map(({ id, name }) => {
+            const metar = metars.find((m) => m.station === id);
+            const old = !metar || now - metar.observedAt > METAR_OLD_MS;
+            return (
+              <div key={id} className="rounded-lg bg-white/[0.04] px-4 py-3 2xl:py-2 text-sm 2xl:text-lg tabular-nums">
+                <div className="flex items-baseline justify-between">
+                  <span className="font-semibold text-white">
+                    {name} <span className="font-normal text-slate-400">{id}</span>
+                    {metar && !old && (
+                      <span className="ml-2 text-xs 2xl:text-sm font-normal text-slate-400">
+                        {timeAgo(metar.observedAt, now)}
+                      </span>
+                    )}
+                  </span>
+                  {metar && !old && metar.flightCategory && (
+                    <span className={`font-semibold ${CATEGORY_COLORS[metar.flightCategory] ?? "text-slate-300"}`}>
+                      {metar.flightCategory}
+                    </span>
+                  )}
+                </div>
+                {!metar || old ? (
+                  <p className="text-slate-400">
+                    {metar ? `No recent report, last ${timeAgo(metar.observedAt, now)}` : "No report"}
+                  </p>
+                ) : (
+                  <>
+                    <p className="font-semibold text-slate-100">{metarWind(metar)}</p>
+                    <p className="text-slate-300">
+                      {[metar.sky, metar.visibility && `${metar.visibility} mi`].filter(Boolean).join(", ")}
+                    </p>
+                    <p className="2xl:hidden mt-1 font-mono text-[11px] leading-snug text-slate-400">{metar.raw}</p>
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
-      ))}
+      )}
     </Section>
   );
 }
@@ -206,11 +280,27 @@ export function WindsAloft({ layers }: { layers: WindLayer[] | null }) {
   if (!layers) return null;
   return (
     <Section title="Winds aloft" aside="GFS forecast, ft above ground, ° true">
-      <div>
+      {/* Hangar screen: every 2,000 ft in one strip */}
+      <div className="hidden 2xl:grid grid-cols-8 text-center font-mono tabular-nums rounded-lg bg-white/[0.04] py-2">
+        {layers.filter((l) => l.altitudeFt % 2000 === 0).map((l) => {
+          const color = windColor(l.speedKts);
+          return (
+            <div key={l.altitudeFt} className="flex flex-col items-center">
+              <span className="text-base text-slate-400">{l.altitudeFt === 0 ? "Gnd" : `${l.altitudeFt / 1000}k`}</span>
+              <WindArrow directionDeg={l.directionDeg} color={color} className="w-8 h-8 my-0.5" />
+              <span className="text-2xl leading-tight font-semibold" style={{ color }}>
+                {l.speedKts}
+              </span>
+              <span className="text-sm text-slate-400">{String(l.directionDeg).padStart(3, "0")}&deg;</span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="2xl:hidden">
         {[...layers].reverse().map((l) => {
           const color = windColor(l.speedKts);
           return (
-            <div key={l.altitudeFt} className="flex items-center gap-3 py-1.5 2xl:py-0.5 font-mono text-sm 2xl:text-base tabular-nums">
+            <div key={l.altitudeFt} className="flex items-center gap-3 py-1.5 font-mono text-sm tabular-nums">
               <span className="w-14 text-right text-slate-400">
                 {l.altitudeFt === 0 ? "Ground" : l.altitudeFt.toLocaleString()}
               </span>
