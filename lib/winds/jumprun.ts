@@ -1,211 +1,104 @@
-import type { WindLayer, JumpRunResult, DropzoneConfig, DriftParams, HeadingConfig } from "./types";
-import { KTS_TO_MPH } from "./constants";
-import { DEFAULT_DROPZONE_CONFIG } from "./constants";
+import { fromVector, interpolate, toVector, type WindSample, type WindVector } from "./vector";
+import type { DropzoneConfig, HeadingConfig, JumpRunResult, WindLayer } from "./types";
 
-/**
- * Get wind at a specific altitude by nearest-neighbor lookup
- */
-function windAt(layers: WindLayer[], altFt: number): WindLayer {
-  let best = layers[0];
-  let minDist = Math.abs(altFt - best.altitudeFt);
+const KTS_TO_MPH = 1.15078;
+const FT_PER_MILE = 5280;
+
+function toSamples(layers: WindLayer[]): WindSample[] {
+  return layers.map((l) => ({
+    altitudeFt: l.altitudeFt,
+    ...toVector(l.speedKts, l.directionDeg),
+  }));
+}
+
+/** Average wind (knots) between two altitudes, sampled every ~250 ft. */
+function averageWind(samples: WindSample[], lowFt: number, highFt: number): WindVector {
+  const steps = Math.max(1, Math.round((highFt - lowFt) / 250));
+  let u = 0;
+  let v = 0;
+  for (let i = 0; i < steps; i++) {
+    const w = interpolate(samples, lowFt + ((i + 0.5) / steps) * (highFt - lowFt));
+    u += w.u;
+    v += w.v;
+  }
+  return { u: u / steps, v: v / steps };
+}
+
+/** Split a wind into headwind and wind from the right, for an aircraft on this heading. */
+function relativeTo(wind: WindVector, headingDeg: number) {
+  const h = (headingDeg * Math.PI) / 180;
+  return {
+    head: wind.u * Math.sin(h) + wind.v * Math.cos(h),
+    fromRight: wind.u * Math.cos(h) - wind.v * Math.sin(h),
+  };
+}
+
+/** Heading into the wind: average of 5,000-14,000 ft, with stronger winds counting for more. */
+function headingIntoWind(layers: WindLayer[]): number {
+  let u = 0;
+  let v = 0;
   for (const l of layers) {
-    const dist = Math.abs(altFt - l.altitudeFt);
-    if (dist < minDist) {
-      minDist = dist;
-      best = l;
-    }
+    if (l.altitudeFt < 5000 || l.altitudeFt > 14000) continue;
+    const w = toVector(l.speedKts, l.directionDeg);
+    u += w.u * l.speedKts;
+    v += w.v * l.speedKts;
   }
-  return best;
+  return Math.round(fromVector({ u, v }).directionDeg) % 360;
 }
 
-/**
- * Smallest signed angle difference (−180 to +180)
- */
-function angleDiff(a: number, b: number): number {
-  return ((b - a + 540) % 360) - 180;
+function resolveHeading(layers: WindLayer[], config: HeadingConfig): number {
+  if (config.mode === "FIXED") return config.headingDeg;
+  const intoWind = headingIntoWind(layers);
+  if (config.mode === "AUTO") return intoWind;
+  const off = (h: number) => Math.abs(((h - intoWind + 540) % 360) - 180);
+  const [a, b] = config.headingsDeg;
+  return off(a) <= off(b) ? a : b;
 }
 
-/**
- * Calculate jump run heading using speed-weighted vector average of winds at 5k-14k ft.
- * Returns heading INTO the wind (aircraft heading).
- */
-export function calculateAutoHeading(layers: WindLayer[]): number {
-  let uSum = 0;
-  let vSum = 0;
-  let weightSum = 0;
+export function computeJumpRun(layers: WindLayer[], config: DropzoneConfig): JumpRunResult {
+  const { profile, drift } = config;
+  const samples = toSamples(layers);
+  const headingDeg = resolveHeading(layers, config.heading);
 
-  for (const layer of layers) {
-    if (layer.altitudeFt < 5000 || layer.altitudeFt > 14000) continue;
-    const speedMph = layer.speedKts * KTS_TO_MPH;
-    const dirRad = (layer.directionDeg * Math.PI) / 180;
+  // Hours spent in freefall, and under canopy down to the holding area
+  const freefallHrs =
+    (profile.exitAltitudeFt - profile.openingAltitudeFt) /
+    FT_PER_MILE / drift.freefallTerminalVelocityMph;
+  const canopyHrs =
+    (profile.openingAltitudeFt - profile.holdingAreaAltitudeFt) /
+    FT_PER_MILE / drift.canopyDescentRateMph;
 
-    // Wind FROM direction → u/v components
-    uSum += speedMph * Math.sin(dirRad) * speedMph;
-    vSum += speedMph * Math.cos(dirRad) * speedMph;
-    weightSum += speedMph;
-  }
+  const freefall = relativeTo(
+    averageWind(samples, profile.openingAltitudeFt, profile.exitAltitudeFt), headingDeg);
+  const canopy = relativeTo(
+    averageWind(samples, profile.holdingAreaAltitudeFt, profile.openingAltitudeFt), headingDeg);
 
-  if (weightSum === 0) return 0;
-
-  // Average wind direction (wind is coming FROM)
-  const avgDir = (Math.atan2(uSum / weightSum, vSum / weightSum) * 180) / Math.PI;
-
-  // Aircraft heading INTO the wind (opposite direction)
-  const heading = (avgDir + 360) % 360;
-  return Math.round(heading);
-}
-
-/**
- * Pick which runway heading is most into the wind.
- */
-export function calculateRunwayHeading(
-  layers: WindLayer[],
-  rwy1Deg: number,
-  rwy2Deg: number
-): number {
-  const autoHeading = calculateAutoHeading(layers);
-  const diff1 = Math.abs(angleDiff(autoHeading, rwy1Deg));
-  const diff2 = Math.abs(angleDiff(autoHeading, rwy2Deg));
-  return diff1 <= diff2 ? rwy1Deg : rwy2Deg;
-}
-
-/**
- * Dispatch heading calculation based on mode.
- */
-export function resolveHeading(
-  layers: WindLayer[],
-  config: HeadingConfig
-): number {
-  switch (config.mode) {
-    case "RUNWAY":
-      if (config.runwayHeading1Deg != null && config.runwayHeading2Deg != null) {
-        return calculateRunwayHeading(layers, config.runwayHeading1Deg, config.runwayHeading2Deg);
-      }
-      return calculateAutoHeading(layers);
-    case "FIXED":
-      if (config.fixedHeadingDeg != null) {
-        return config.fixedHeadingDeg;
-      }
-      return calculateAutoHeading(layers);
-    case "AUTO":
-    default:
-      return calculateAutoHeading(layers);
-  }
-}
-
-/**
- * Calculate offset in miles from DZ center.
- * Positive = upwind. Based on original computeOffsetMiles.
- */
-export function calculateOffset(
-  layers: WindLayer[],
-  headingDeg: number,
-  profile: DropzoneConfig["profile"],
-  drift: DriftParams
-): number {
-  const headingRad = (headingDeg * Math.PI) / 180;
-
-  // 1. Canopy drift: opening alt → holding area alt
-  //    Net drift = wind pushes canopy downwind, canopy flies upwind at forward speed.
-  //    Positive component = headwind (pushes jumper back from DZ along jump run).
-  //    Canopy forward speed opposes wind, reducing net drift.
-  let canopyDriftMiles = 0;
-  const canopyAltRange = profile.openingAltitudeFt - profile.holdingAreaAltitudeFt;
-  const canopyTimeMins = canopyAltRange / (drift.canopyDescentRateMph * 5280 / 60);
-
-  for (const layer of layers) {
-    if (
-      layer.altitudeFt < profile.holdingAreaAltitudeFt ||
-      layer.altitudeFt > profile.openingAltitudeFt
-    )
-      continue;
-
-    const windSpeedMph = layer.speedKts * KTS_TO_MPH;
-    const windDirRad = (layer.directionDeg * Math.PI) / 180;
-    const windComponent = windSpeedMph * Math.cos(windDirRad - headingRad);
-    // Net drift: wind pushes jumper, canopy forward speed pulls them back
-    const netComponent = windComponent - drift.canopyForwardSpeedMph;
-    const layerFraction = 1000 / canopyAltRange;
-    const layerTimeHrs = (canopyTimeMins * layerFraction) / 60;
-    canopyDriftMiles += netComponent * layerTimeHrs;
-  }
-
-  // 2. Freefall drift: exit alt → opening alt
-  const freefallAltRange = profile.exitAltitudeFt - profile.openingAltitudeFt;
-  const freefallTimeHrs = freefallAltRange / (drift.freefallTerminalVelocityMph * 5280) * 60 / 60;
-
-  let freefallDriftMiles = 0;
-  for (const layer of layers) {
-    if (
-      layer.altitudeFt < profile.openingAltitudeFt ||
-      layer.altitudeFt > profile.exitAltitudeFt
-    )
-      continue;
-
-    const windSpeedMph = layer.speedKts * KTS_TO_MPH;
-    const windDirRad = (layer.directionDeg * Math.PI) / 180;
-    const component = windSpeedMph * Math.cos(windDirRad - headingRad);
-    const layerFraction = 1000 / freefallAltRange;
-    freefallDriftMiles += component * layerFraction * freefallTimeHrs;
-  }
-
-  // 3. Total offset
-  const totalOffset =
-    canopyDriftMiles + freefallDriftMiles +
+  // Along the run, the canopy flies into the wind and gives back some of the drift
+  const along =
+    freefall.head * KTS_TO_MPH * freefallHrs +
+    (canopy.head * KTS_TO_MPH - drift.canopyForwardSpeedMph) * canopyHrs +
     drift.lightToDoorMiles + drift.airplaneDriftMiles;
 
-  return Math.max(-drift.maxOffsetMiles, Math.min(drift.maxOffsetMiles, totalOffset));
-}
+  // Across the run, jumpers just drift, so the line moves toward where the wind comes from
+  const across =
+    freefall.fromRight * KTS_TO_MPH * freefallHrs +
+    canopy.fromRight * KTS_TO_MPH * canopyHrs;
 
-/**
- * Calculate ground speed (knots) based on wind component along heading + airspeed
- */
-export function calculateGroundSpeed(
-  layers: WindLayer[],
-  headingDeg: number,
-  airspeedKts: number
-): number {
-  const wind = windAt(layers, 12000);
-  const headingRad = (headingDeg * Math.PI) / 180;
-  const windDirRad = (wind.directionDeg * Math.PI) / 180;
-  const headwindKts = wind.speedKts * Math.cos(windDirRad - headingRad);
-  return Math.max(0, Math.round(airspeedKts - headwindKts));
-}
+  const limit = (miles: number) =>
+    Math.round(Math.max(-drift.maxOffsetMiles, Math.min(drift.maxOffsetMiles, miles)) * 100) / 100;
 
-/**
- * Look up exit separation time from ground speed using a separation table
- */
-export function calculateSeparation(
-  groundSpeedKts: number,
-  table: [number, number][]
-): number {
-  for (const [speed, seconds] of table) {
-    if (groundSpeedKts >= speed) return seconds;
-  }
-  return table[table.length - 1][1];
-}
+  const headwind = relativeTo(interpolate(samples, 12000), headingDeg).head;
+  const groundSpeedKts = Math.max(0, Math.round(profile.jumpRunAirspeedKnots - headwind));
 
-/**
- * Compute full jump run from wind data and dropzone config
- */
-export function computeJumpRun(
-  layers: WindLayer[],
-  config: DropzoneConfig = DEFAULT_DROPZONE_CONFIG
-): JumpRunResult {
-  const headingDeg = resolveHeading(layers, config.heading);
-  const offsetMiles = calculateOffset(layers, headingDeg, config.profile, config.drift);
-  const groundSpeedKts = calculateGroundSpeed(
-    layers,
-    headingDeg,
-    config.profile.jumpRunAirspeedKnots
-  );
-  const separationSeconds = calculateSeparation(groundSpeedKts, config.separationTable);
+  const table = config.separationTable;
+  const row = table.find(([speed]) => groundSpeedKts >= speed) ?? table[table.length - 1];
 
   return {
     headingDeg,
     headingMode: config.heading.mode,
-    offsetMiles: Math.round(offsetMiles * 100) / 100,
+    offsetMiles: limit(along),
+    crossOffsetMiles: limit(across),
     groundSpeedKts,
-    separationSeconds,
+    separationSeconds: row[1],
   };
 }

@@ -17,6 +17,10 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // Old bookmarks, including the hangar display
+  async redirects() {
+    return [{ source: "/dz/:path*", destination: "/", permanent: false }];
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
