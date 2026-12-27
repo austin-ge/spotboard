@@ -1,5 +1,6 @@
 "use client";
 
+import WindArrow from "@/components/WindArrow";
 import { describeFlight } from "@/lib/adsb/flight";
 import type { AircraftData } from "@/lib/adsb/types";
 import { CONFIG, METAR_STATIONS } from "@/lib/config";
@@ -40,35 +41,6 @@ function Stat({ value, label }: { value: string; label: string }) {
 
 function Note({ children }: { children: React.ReactNode }) {
   return <p className="rounded-lg bg-white/[0.03] py-4 2xl:py-3 text-center text-sm 2xl:text-lg text-slate-400">{children}</p>;
-}
-
-/** Arrow pointing the way the wind is blowing */
-function WindArrow({
-  directionDeg,
-  color,
-  className = "w-5 h-5",
-}: {
-  directionDeg: number;
-  color: string;
-  className?: string;
-}) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className={`shrink-0 ${className}`}
-      style={{ transform: `rotate(${directionDeg}deg)` }}
-      aria-hidden
-    >
-      <path
-        d="M12 2 L12 22 M12 22 L7 17 M12 22 L17 17"
-        stroke={color}
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
-    </svg>
-  );
 }
 
 export function WindsStatus({ fetchedAt, failed }: { fetchedAt: number | null; failed: boolean }) {
