@@ -70,7 +70,7 @@ function drawJumpRun(map: mapboxgl.Map, jumpRun: JumpRunResult | null) {
     setFeatures(map, "jump-run-arrow", []);
     return;
   }
-  const { headingDeg, offsetMiles, crossOffsetMiles } = jumpRun;
+  const { headingTrueDeg: headingDeg, offsetMiles, crossOffsetMiles } = jumpRun;
   const abeam = destinationPoint(DZ_POINT, headingDeg + 90, crossOffsetMiles);
   const greenLight = destinationPoint(abeam, headingDeg, offsetMiles);
   const end = destinationPoint(greenLight, headingDeg, CONFIG.drift.jumpRunLengthMiles);

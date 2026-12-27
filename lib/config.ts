@@ -53,13 +53,16 @@ export const MAP_ZONES: MapZone[] = [
 
 /** All altitudes are feet above the ground. */
 export const CONFIG: DropzoneConfig = {
+  fieldElevationFt: DZ.fieldElevationFt,
+  // World Magnetic Model 2025 for the DZ, end of 2026. Changes by well under a degree in 5 years.
+  magneticVariationWestDeg: 4,
   profile: {
     exitAltitudeFt: 13500,
     openingAltitudeFt: 4000,
     holdingAreaAltitudeFt: 2500,
-    jumpRunAirspeedKnots: 90,
+    jumpRunAirspeedKnots: 90, // on the gauge
   },
-  // Into the wind: { mode: "AUTO" }
+  // Headings are GPS tracks, magnetic. Into the wind: { mode: "AUTO" }
   // Always the same: { mode: "FIXED", headingDeg: 280 }
   // Whichever of two is more into the wind: { mode: "RUNWAY", headingsDeg: [80, 260] }
   heading: { mode: "AUTO" },

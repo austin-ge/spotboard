@@ -96,13 +96,13 @@ export function JumpRun({ jumpRun, failed }: { jumpRun: JumpRunResult | null; fa
   return (
     <Section
       title="Jump run"
-      aside={headingMode === "FIXED" ? "Fixed heading" : headingMode === "RUNWAY" ? "Runway heading" : undefined}
+      aside={headingMode === "FIXED" ? "Fixed track" : headingMode === "RUNWAY" ? "Runway track" : undefined}
     >
       <div className="text-center py-1">
         <div className="text-6xl 2xl:text-7xl leading-none font-mono font-bold text-[#76ff03] tabular-nums tracking-tight glow-accent">
           {String(headingDeg).padStart(3, "0")}&deg;
         </div>
-        <div className="text-sm 2xl:text-lg text-slate-400 mt-2">Heading {cardinal(headingDeg)}, true</div>
+        <div className="text-sm 2xl:text-lg text-slate-400 mt-2">GPS track {cardinal(headingDeg)}, magnetic</div>
       </div>
       <div className="grid grid-cols-2 2xl:grid-cols-4 gap-2">
         <Stat
@@ -205,7 +205,7 @@ export function JumpPlanes({ aircraft, failed }: { aircraft: AircraftPosition[] 
 export function WindsAloft({ layers }: { layers: WindLayer[] | null }) {
   if (!layers) return null;
   return (
-    <Section title="Winds aloft" aside="GFS model forecast, ft above ground">
+    <Section title="Winds aloft" aside="GFS forecast, ft above ground, ° true">
       <div>
         {[...layers].reverse().map((l) => {
           const color = windColor(l.speedKts);

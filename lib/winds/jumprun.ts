@@ -33,7 +33,7 @@ function relativeTo(wind: WindVector, headingDeg: number) {
   };
 }
 
-/** Heading into the wind: average of 5,000-14,000 ft, with stronger winds counting for more. */
+/** True heading into the wind: average of 5,000-14,000 ft, with stronger winds counting for more. */
 function headingIntoWind(layers: WindLayer[]): number {
   let u = 0;
   let v = 0;
@@ -43,22 +43,35 @@ function headingIntoWind(layers: WindLayer[]): number {
     u += w.u * l.speedKts;
     v += w.v * l.speedKts;
   }
-  return Math.round(fromVector({ u, v }).directionDeg) % 360;
+  return fromVector({ u, v }).directionDeg;
 }
 
-function resolveHeading(layers: WindLayer[], config: HeadingConfig): number {
+/** Whole degrees, 1-360 (north is 360, as pilots say it) */
+function compass(deg: number): number {
+  return ((Math.round(deg) % 360) + 360) % 360 || 360;
+}
+
+/** Magnetic GPS track for the pilot */
+function resolveHeading(layers: WindLayer[], config: HeadingConfig, variationWestDeg: number): number {
   if (config.mode === "FIXED") return config.headingDeg;
-  const intoWind = headingIntoWind(layers);
+  const intoWind = compass(headingIntoWind(layers) + variationWestDeg);
   if (config.mode === "AUTO") return intoWind;
   const off = (h: number) => Math.abs(((h - intoWind + 540) % 360) - 180);
   const [a, b] = config.headingsDeg;
   return off(a) <= off(b) ? a : b;
 }
 
+/** True airspeed from the gauge reading, in a standard atmosphere. Thin air makes it faster. */
+export function trueAirspeed(indicatedKts: number, altitudeMslFt: number): number {
+  const densityRatio = (1 - 6.8756e-6 * altitudeMslFt) ** 4.2559;
+  return indicatedKts / Math.sqrt(densityRatio);
+}
+
 export function computeJumpRun(layers: WindLayer[], config: DropzoneConfig): JumpRunResult {
   const { profile, drift } = config;
   const samples = toSamples(layers);
-  const headingDeg = resolveHeading(layers, config.heading);
+  const headingDeg = resolveHeading(layers, config.heading, config.magneticVariationWestDeg);
+  const headingTrueDeg = compass(headingDeg - config.magneticVariationWestDeg);
 
   // Hours spent in freefall, and under canopy down to the holding area
   const freefallHrs =
@@ -69,9 +82,9 @@ export function computeJumpRun(layers: WindLayer[], config: DropzoneConfig): Jum
     FT_PER_MILE / drift.canopyDescentRateMph;
 
   const freefall = relativeTo(
-    averageWind(samples, profile.openingAltitudeFt, profile.exitAltitudeFt), headingDeg);
+    averageWind(samples, profile.openingAltitudeFt, profile.exitAltitudeFt), headingTrueDeg);
   const canopy = relativeTo(
-    averageWind(samples, profile.holdingAreaAltitudeFt, profile.openingAltitudeFt), headingDeg);
+    averageWind(samples, profile.holdingAreaAltitudeFt, profile.openingAltitudeFt), headingTrueDeg);
 
   // Along the run, the canopy flies into the wind and gives back some of the drift
   const along =
@@ -87,14 +100,19 @@ export function computeJumpRun(layers: WindLayer[], config: DropzoneConfig): Jum
   const limit = (miles: number) =>
     Math.round(Math.max(-drift.maxOffsetMiles, Math.min(drift.maxOffsetMiles, miles)) * 100) / 100;
 
-  const headwind = relativeTo(interpolate(samples, 12000), headingDeg).head;
-  const groundSpeedKts = Math.max(0, Math.round(profile.jumpRunAirspeedKnots - headwind));
+  const exitWind = relativeTo(interpolate(samples, profile.exitAltitudeFt), headingTrueDeg);
+  const airspeed = trueAirspeed(
+    profile.jumpRunAirspeedKnots, profile.exitAltitudeFt + config.fieldElevationFt);
+  // Holding a GPS track means crabbing into the crosswind, which uses up some airspeed
+  const alongTrack = Math.sqrt(Math.max(0, airspeed ** 2 - exitWind.fromRight ** 2));
+  const groundSpeedKts = Math.max(0, Math.round(alongTrack - exitWind.head));
 
   const table = config.separationTable;
   const row = table.find(([speed]) => groundSpeedKts >= speed) ?? table[table.length - 1];
 
   return {
     headingDeg,
+    headingTrueDeg,
     headingMode: config.heading.mode,
     offsetMiles: limit(along),
     crossOffsetMiles: limit(across),

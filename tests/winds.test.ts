@@ -3,7 +3,7 @@ import test from "node:test";
 import { CONFIG } from "@/lib/config";
 import { parseStation } from "@/lib/surface";
 import { parseForecast, type ForecastResponse } from "@/lib/winds/forecast";
-import { computeJumpRun } from "@/lib/winds/jumprun";
+import { computeJumpRun, trueAirspeed } from "@/lib/winds/jumprun";
 import type { WindLayer } from "@/lib/winds/types";
 
 const FT = 3.28084;
@@ -72,6 +72,7 @@ test("offset matches the drift worked out by hand", () => {
   for (const kt of [0, 10, 20, 30]) {
     const { offsetMiles, crossOffsetMiles } = computeJumpRun(uniform(kt, 270), {
       ...CONFIG,
+      magneticVariationWestDeg: 0,
       heading: { mode: "FIXED", headingDeg: 270 },
       profile: { exitAltitudeFt: 14000, openingAltitudeFt: 4000, holdingAreaAltitudeFt: 2500, jumpRunAirspeedKnots: 90 },
       drift: { ...CONFIG.drift, canopyForwardSpeedMph: 25, canopyDescentRateMph: 15,
@@ -91,9 +92,36 @@ test("the line moves toward the side the crosswind comes from", () => {
 
 test("heading modes", () => {
   const winds = uniform(20, 300);
-  assert.equal(computeJumpRun(winds, { ...CONFIG, heading: { mode: "AUTO" } }).headingDeg, 300);
+  assert.equal(computeJumpRun(winds, { ...CONFIG, magneticVariationWestDeg: 0, heading: { mode: "AUTO" } }).headingDeg, 300);
   assert.equal(
     computeJumpRun(winds, { ...CONFIG, heading: { mode: "RUNWAY", headingsDeg: [80, 260] } }).headingDeg, 260);
+});
+
+test("the pilot gets a magnetic heading, the drift uses the true one", () => {
+  const west4 = { ...CONFIG, magneticVariationWestDeg: 4 };
+  const auto = computeJumpRun(uniform(20, 358), { ...west4, heading: { mode: "AUTO" } });
+  assert.deepEqual([auto.headingDeg, auto.headingTrueDeg], [2, 358]);
+  const fixed = computeJumpRun(uniform(20, 276), { ...west4, heading: { mode: "FIXED", headingDeg: 280 } });
+  assert.deepEqual([fixed.headingDeg, fixed.headingTrueDeg], [280, 276]);
+  near(fixed.crossOffsetMiles, 0);
+});
+
+test("ground speed starts from true airspeed, not the gauge", () => {
+  // Standard atmosphere density ratio at 14,000 ft is 0.6500
+  near(trueAirspeed(90, 14000), 90 / Math.sqrt(0.65), 0.1);
+  const { groundSpeedKts } = computeJumpRun(uniform(20, 270), {
+    ...CONFIG, fieldElevationFt: 788, magneticVariationWestDeg: 0,
+    heading: { mode: "FIXED", headingDeg: 270 },
+  });
+  assert.equal(groundSpeedKts, 92); // 112 true, less 20 headwind
+});
+
+test("holding a track in a crosswind costs ground speed", () => {
+  const { groundSpeedKts } = computeJumpRun(uniform(40, 0), {
+    ...CONFIG, fieldElevationFt: 788, magneticVariationWestDeg: 0,
+    heading: { mode: "FIXED", headingDeg: 270 },
+  });
+  assert.equal(groundSpeedKts, 105); // sqrt(112.2^2 - 40^2)
 });
 
 test("station readings: calm is zero, blank is missing", () => {

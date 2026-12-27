@@ -24,7 +24,7 @@ Next.js 16 (App Router), React 19, TypeScript, Mapbox GL JS, Tailwind CSS 4. Dep
 
 - Never show missing, old or failed data as calm wind, an empty sky or a current reading. Say it is unavailable.
 - `/api/spot/skydive-midwest` is read by the Wind Board (`austin-ge/wind-dashboard`, skydivemidwestwx.com). Keep its path and field names.
-- Altitudes are feet above ground, except ADS-B altitudes, which are above sea level. Headings are degrees true.
+- Altitudes are feet above ground, except ADS-B altitudes, which are above sea level. Jump run headings (config, screen, API) are GPS tracks over the ground, magnetic; wind directions and `headingTrueDeg` are true.
 - Offset: positive is past the DZ along the heading; cross offset: positive is right of the DZ.
 - Cover changes to the spot calculation in `tests/winds.test.ts`.
 

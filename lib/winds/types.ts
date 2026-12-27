@@ -10,9 +10,11 @@ export interface JumpProfile {
   exitAltitudeFt: number;
   openingAltitudeFt: number;
   holdingAreaAltitudeFt: number;
+  /** Indicated airspeed: what the pilot reads on the gauge */
   jumpRunAirspeedKnots: number;
 }
 
+/** GPS tracks over the ground, degrees magnetic */
 export type HeadingConfig =
   | { mode: "AUTO" }
   | { mode: "FIXED"; headingDeg: number }
@@ -29,6 +31,9 @@ export interface DriftParams {
 }
 
 export interface DropzoneConfig {
+  fieldElevationFt: number;
+  /** Degrees added to a true heading to get a magnetic one (positive = west variation) */
+  magneticVariationWestDeg: number;
   profile: JumpProfile;
   heading: HeadingConfig;
   drift: DriftParams;
@@ -36,8 +41,10 @@ export interface DropzoneConfig {
 }
 
 export interface JumpRunResult {
-  /** Aircraft heading, degrees true */
+  /** Track over the ground, degrees magnetic: what the pilot flies on the GPS */
   headingDeg: number;
+  /** The same track, degrees true: for drawing on the map */
+  headingTrueDeg: number;
   headingMode: HeadingConfig["mode"];
   /** Green light distance from the DZ along the heading; positive = past the DZ (upwind) */
   offsetMiles: number;
