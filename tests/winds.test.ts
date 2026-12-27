@@ -97,6 +97,26 @@ test("heading modes", () => {
     computeJumpRun(winds, { ...CONFIG, heading: { mode: "RUNWAY", headingsDeg: [80, 260] } }).headingDeg, 260);
 });
 
+test("in a crosswind, canopies fly back across the line, not along it", () => {
+  const { offsetMiles, crossOffsetMiles } = computeJumpRun(uniform(20, 0), {
+    ...CONFIG, magneticVariationWestDeg: 0, heading: { mode: "FIXED", headingDeg: 270 },
+  });
+  const mph = 20 * 1.15078;
+  near(offsetMiles, 0.1); // only the time from light to door
+  near(crossOffsetMiles, mph * (9500 / 5280 / 120) + (mph - 25) * (1500 / 5280 / 15));
+});
+
+test("a set of two runs doesn't flip on a small wind change", () => {
+  const config = { ...CONFIG, magneticVariationWestDeg: 0, heading: { mode: "RUNWAY" as const, headingsDeg: [80, 260] as [number, number] } };
+  const pick = (kt: number, from: number, previous?: number) =>
+    computeJumpRun(uniform(kt, from), config, previous).headingDeg;
+  assert.equal(pick(20, 345), 260);
+  assert.equal(pick(20, 355), 80);
+  assert.equal(pick(20, 355, 260), 260); // under 2 kt of tailwind
+  assert.equal(pick(20, 10, 260), 80); // 7 kt of tailwind
+  assert.equal(pick(20, 355, 123), 80); // not one of the runs
+});
+
 test("the pilot gets a magnetic heading, the drift uses the true one", () => {
   const west4 = { ...CONFIG, magneticVariationWestDeg: 4 };
   const auto = computeJumpRun(uniform(20, 358), { ...west4, heading: { mode: "AUTO" } });

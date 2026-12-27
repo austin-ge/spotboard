@@ -4,12 +4,11 @@ import { useMemo, useState } from "react";
 import MapView from "@/components/MapView";
 import { JumpPlanes, JumpRun, Metars, SurfaceWindCard, WindsAloft, WindsStatus } from "@/components/panels";
 import type { AircraftData } from "@/lib/adsb/types";
-import { CONFIG, DZ } from "@/lib/config";
+import { DZ } from "@/lib/config";
 import { useNow } from "@/lib/hooks/useNow";
 import { usePolling } from "@/lib/hooks/usePolling";
 import type { Metar } from "@/lib/metar";
 import { SURFACE_STALE_MS } from "@/lib/surface";
-import { computeJumpRun } from "@/lib/winds/jumprun";
 import type { SurfaceWind, WindsData } from "@/lib/winds/types";
 
 export default function Board() {
@@ -22,10 +21,10 @@ export default function Board() {
   const now = useNow();
 
   const layers = winds.data?.layers ?? null;
-  // Only a new forecast makes a new jump run, so the map isn't re-centered on every poll
+  // Keep the same object until there is a new forecast, so the map isn't re-centered on every poll
   const fetchedAt = winds.data?.fetchedAt;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const jumpRun = useMemo(() => (layers ? computeJumpRun(layers, CONFIG) : null), [fetchedAt]);
+  const jumpRun = useMemo(() => winds.data?.jumpRun ?? null, [fetchedAt]);
   // Never leave planes frozen on the map when tracking drops out
   const planeData = planes.failed ? null : planes.data;
   const groundWind =

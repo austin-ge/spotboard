@@ -4,6 +4,11 @@ import type { DropzoneConfig, HeadingConfig, JumpRunResult, WindLayer } from "./
 const KTS_TO_MPH = 1.15078;
 const FT_PER_MILE = 5280;
 
+/** With two runs to pick from, keep the current one until its tailwind passes this */
+const SWITCH_TAILWIND_KTS = 3;
+/** Below this the canopy wind has no useful direction */
+const LIGHT_WIND_KTS = 3;
+
 function toSamples(layers: WindLayer[]): WindSample[] {
   return layers.map((l) => ({
     altitudeFt: l.altitudeFt,
@@ -52,10 +57,21 @@ function compass(deg: number): number {
 }
 
 /** Magnetic GPS track for the pilot */
-function resolveHeading(layers: WindLayer[], config: HeadingConfig, variationWestDeg: number): number {
+function resolveHeading(
+  layers: WindLayer[],
+  config: HeadingConfig,
+  variationWestDeg: number,
+  previousHeadingDeg?: number
+): number {
   if (config.mode === "FIXED") return config.headingDeg;
   const intoWind = compass(headingIntoWind(layers) + variationWestDeg);
   if (config.mode === "AUTO") return intoWind;
+
+  if (previousHeadingDeg !== undefined && config.headingsDeg.includes(previousHeadingDeg)) {
+    const aloft = averageWind(toSamples(layers), 5000, 14000);
+    const { head } = relativeTo(aloft, previousHeadingDeg - variationWestDeg);
+    if (head >= -SWITCH_TAILWIND_KTS) return previousHeadingDeg;
+  }
   const off = (h: number) => Math.abs(((h - intoWind + 540) % 360) - 180);
   const [a, b] = config.headingsDeg;
   return off(a) <= off(b) ? a : b;
@@ -67,10 +83,16 @@ export function trueAirspeed(indicatedKts: number, altitudeMslFt: number): numbe
   return indicatedKts / Math.sqrt(densityRatio);
 }
 
-export function computeJumpRun(layers: WindLayer[], config: DropzoneConfig): JumpRunResult {
+/** `previousHeadingDeg` is the run in use, so a small forecast change doesn't flip it */
+export function computeJumpRun(
+  layers: WindLayer[],
+  config: DropzoneConfig,
+  previousHeadingDeg?: number
+): JumpRunResult {
   const { profile, drift } = config;
   const samples = toSamples(layers);
-  const headingDeg = resolveHeading(layers, config.heading, config.magneticVariationWestDeg);
+  const headingDeg = resolveHeading(
+    layers, config.heading, config.magneticVariationWestDeg, previousHeadingDeg);
   const headingTrueDeg = compass(headingDeg - config.magneticVariationWestDeg);
 
   // Hours spent in freefall, and under canopy down to the holding area
@@ -86,16 +108,22 @@ export function computeJumpRun(layers: WindLayer[], config: DropzoneConfig): Jum
   const canopy = relativeTo(
     averageWind(samples, profile.holdingAreaAltitudeFt, profile.openingAltitudeFt), headingTrueDeg);
 
-  // Along the run, the canopy flies into the wind and gives back some of the drift
+  // Canopies fly into the wind, which gives back some of the drift. In light wind, assume along the run.
+  const canopyWindKts = Math.hypot(canopy.head, canopy.fromRight);
+  const light = canopyWindKts < LIGHT_WIND_KTS;
+  const forwardMiles = drift.canopyForwardSpeedMph * canopyHrs;
+  const forwardAlong = forwardMiles * (light ? 1 : canopy.head / canopyWindKts);
+  const forwardAcross = forwardMiles * (light ? 0 : canopy.fromRight / canopyWindKts);
+
   const along =
     freefall.head * KTS_TO_MPH * freefallHrs +
-    (canopy.head * KTS_TO_MPH - drift.canopyForwardSpeedMph) * canopyHrs +
+    canopy.head * KTS_TO_MPH * canopyHrs - forwardAlong +
     drift.lightToDoorMiles + drift.airplaneDriftMiles;
 
-  // Across the run, jumpers just drift, so the line moves toward where the wind comes from
+  // The line moves toward where the wind comes from
   const across =
     freefall.fromRight * KTS_TO_MPH * freefallHrs +
-    canopy.fromRight * KTS_TO_MPH * canopyHrs;
+    canopy.fromRight * KTS_TO_MPH * canopyHrs - forwardAcross;
 
   const limit = (miles: number) =>
     Math.round(Math.max(-drift.maxOffsetMiles, Math.min(drift.maxOffsetMiles, miles)) * 100) / 100;

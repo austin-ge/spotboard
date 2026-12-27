@@ -5,7 +5,6 @@ import { tailNumberToHex } from "@/lib/adsb/nnumber";
 import type { AircraftData, AircraftPosition, JumpRunSpeed, ReadsbResponse } from "@/lib/adsb/types";
 import { distanceMiles } from "@/lib/geo";
 import { recentWinds } from "@/lib/winds/forecast";
-import { computeJumpRun } from "@/lib/winds/jumprun";
 
 export const dynamic = "force-dynamic";
 
@@ -35,8 +34,7 @@ export async function GET() {
     return NextResponse.json({ error: "Plane tracking unavailable" }, { status: 502 });
   }
 
-  const winds = recentWinds();
-  const jumpRun = winds && computeJumpRun(winds.layers, CONFIG);
+  const jumpRun = recentWinds()?.jumpRun;
 
   const aircraft: AircraftPosition[] = [];
   for (const ac of data.aircraft) {

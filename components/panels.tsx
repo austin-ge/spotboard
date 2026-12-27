@@ -61,6 +61,8 @@ export function WindsStatus({ fetchedAt, failed }: { fetchedAt: number | null; f
   );
 }
 
+const threeDigits = (deg: number) => String(deg).padStart(3, "0");
+
 const HERO = "leading-none font-mono font-bold tabular-nums tracking-tight";
 
 export function JumpRun({ jumpRun, failed }: { jumpRun: JumpRunResult | null; failed: boolean }) {
@@ -73,15 +75,17 @@ export function JumpRun({ jumpRun, failed }: { jumpRun: JumpRunResult | null; fa
   }
   const { headingDeg, headingMode, separationSeconds, groundSpeedKts } = jumpRun;
   const { along, across } = describeOffset(jumpRun);
+  // With a set track, the side offset is what changes from load to load
+  const fixed = headingMode !== "AUTO";
   return (
     <Section
       title="Jump run"
-      aside={headingMode === "FIXED" ? "Fixed track" : headingMode === "RUNWAY" ? "Runway track" : undefined}
+      aside={fixed ? `Always ${CONFIG.heading.mode === "RUNWAY" ? CONFIG.heading.headingsDeg.map(threeDigits).join(" or ") : threeDigits(headingDeg)}` : undefined}
     >
       <div className="flex items-end justify-between">
         <div>
           <div className={`${HERO} text-7xl 2xl:text-9xl text-[#76ff03] glow-accent`}>
-            {String(headingDeg).padStart(3, "0")}&deg;
+            {threeDigits(headingDeg)}&deg;
           </div>
           <div className="text-sm 2xl:text-xl text-slate-300 mt-2 2xl:mt-0">Magnetic track, {cardinal(headingDeg)}</div>
         </div>
@@ -93,9 +97,17 @@ export function JumpRun({ jumpRun, failed }: { jumpRun: JumpRunResult | null; fa
           <div className="text-sm 2xl:text-xl text-slate-300 mt-2 2xl:mt-0">between groups</div>
         </div>
       </div>
-      <div className="grid grid-cols-3 gap-2 pt-1">
+      {fixed && (
+        <div className="rounded-lg bg-white/[0.04] px-4 py-2 flex items-baseline justify-between">
+          <span className="text-3xl 2xl:text-5xl font-bold text-[#76ff03] tabular-nums">
+            {across.label === "over the DZ" ? "Over the DZ" : `${across.value} ${across.label.replace(" of DZ", "")}`}
+          </span>
+          <span className="text-sm 2xl:text-xl text-slate-300">{across.label === "over the DZ" ? "no offset" : "of the DZ"}</span>
+        </div>
+      )}
+      <div className={`grid ${fixed ? "grid-cols-2" : "grid-cols-3"} gap-2 pt-1`}>
         <Stat {...along} />
-        <Stat {...across} />
+        {!fixed && <Stat {...across} />}
         <Stat value={`${groundSpeedKts} kt`} label="ground speed" />
       </div>
     </Section>

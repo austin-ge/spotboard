@@ -56,6 +56,8 @@ export interface JumpRunResult {
 
 export interface WindsData {
   layers: WindLayer[];
+  /** Worked out once per forecast, so every screen shows the same run */
+  jumpRun: JumpRunResult;
   /** unix ms */
   fetchedAt: number;
 }
