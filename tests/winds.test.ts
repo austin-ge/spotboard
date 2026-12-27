@@ -97,13 +97,25 @@ test("heading modes", () => {
     computeJumpRun(winds, { ...CONFIG, heading: { mode: "RUNWAY", headingsDeg: [80, 260] } }).headingDeg, 260);
 });
 
-test("in a crosswind, canopies fly back across the line, not along it", () => {
-  const { offsetMiles, crossOffsetMiles } = computeJumpRun(uniform(20, 0), {
-    ...CONFIG, magneticVariationWestDeg: 0, heading: { mode: "FIXED", headingDeg: 270 },
-  });
-  const mph = 20 * 1.15078;
-  near(offsetMiles, 0.1); // only the time from light to door
-  near(crossOffsetMiles, mph * (9500 / 5280 / 120) + (mph - 25) * (1500 / 5280 / 15));
+test("the line is always on the upwind side, by the full drift", () => {
+  for (const headingDeg of [80, 260]) {
+    for (const kt of [5, 10, 20, 40]) {
+      for (let from = 0; from < 360; from += 10) {
+        const { crossOffsetMiles } = computeJumpRun(uniform(kt, from), {
+          ...CONFIG, magneticVariationWestDeg: 0, heading: { mode: "FIXED", headingDeg },
+        });
+        const fromRight = kt * 1.15078 * Math.sin(((from - headingDeg) * Math.PI) / 180);
+        near(crossOffsetMiles, fromRight * (9500 / 5280 / 120 + 1500 / 5280 / 15));
+      }
+    }
+  }
+});
+
+test("north winds put the line north of the DZ on either run", () => {
+  const offset = (headingDeg: number) =>
+    computeJumpRun(uniform(10, 0), { ...CONFIG, heading: { mode: "FIXED", headingDeg } }).crossOffsetMiles;
+  assert.ok(offset(260) > 0); // right of a westbound run
+  assert.ok(offset(80) < 0); // left of an eastbound run
 });
 
 test("a set of two runs doesn't flip on a small wind change", () => {

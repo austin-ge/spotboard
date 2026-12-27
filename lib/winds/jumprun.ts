@@ -6,8 +6,6 @@ const FT_PER_MILE = 5280;
 
 /** With two runs to pick from, keep the current one until its tailwind passes this */
 const SWITCH_TAILWIND_KTS = 3;
-/** Below this the canopy wind has no useful direction */
-const LIGHT_WIND_KTS = 3;
 
 function toSamples(layers: WindLayer[]): WindSample[] {
   return layers.map((l) => ({
@@ -108,22 +106,18 @@ export function computeJumpRun(
   const canopy = relativeTo(
     averageWind(samples, profile.holdingAreaAltitudeFt, profile.openingAltitudeFt), headingTrueDeg);
 
-  // Canopies fly into the wind, which gives back some of the drift. In light wind, assume along the run.
-  const canopyWindKts = Math.hypot(canopy.head, canopy.fromRight);
-  const light = canopyWindKts < LIGHT_WIND_KTS;
-  const forwardMiles = drift.canopyForwardSpeedMph * canopyHrs;
-  const forwardAlong = forwardMiles * (light ? 1 : canopy.head / canopyWindKts);
-  const forwardAcross = forwardMiles * (light ? 0 : canopy.fromRight / canopyWindKts);
-
+  // Along the run, groups are spread out: start early by the distance a canopy can fly back,
+  // so the first and last groups are about equally far from the DZ
   const along =
     freefall.head * KTS_TO_MPH * freefallHrs +
-    canopy.head * KTS_TO_MPH * canopyHrs - forwardAlong +
+    (canopy.head * KTS_TO_MPH - drift.canopyForwardSpeedMph) * canopyHrs +
     drift.lightToDoorMiles + drift.airplaneDriftMiles;
 
-  // The line moves toward where the wind comes from
+  // Across the run, move the line upwind by the full drift, so the wind carries everyone back.
+  // Never count on canopies flying upwind here: that puts the line on the wrong side of the DZ.
   const across =
     freefall.fromRight * KTS_TO_MPH * freefallHrs +
-    canopy.fromRight * KTS_TO_MPH * canopyHrs - forwardAcross;
+    canopy.fromRight * KTS_TO_MPH * canopyHrs;
 
   const limit = (miles: number) =>
     Math.round(Math.max(-drift.maxOffsetMiles, Math.min(drift.maxOffsetMiles, miles)) * 100) / 100;

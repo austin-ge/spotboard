@@ -34,6 +34,7 @@ Tailwind's `2xl` styles are the 1080p hangar display, which must fit without scr
 - `/api/spot/skydive-midwest` is read by the Wind Board (`austin-ge/wind-dashboard`, skydivemidwestwx.com). Keep its path and field names.
 - Altitudes are feet above ground, except ADS-B altitudes, which are above sea level. Jump run headings (config, screen, API) are GPS tracks over the ground, magnetic; wind directions and `headingTrueDeg` are true.
 - Offset: positive is past the DZ along the heading; cross offset: positive is right of the DZ.
+- The jump run line goes on the upwind side of the DZ by the full drift, so the wind helps jumpers back. Never offset it on the assumption that canopies can fly upwind.
 - Cover changes to the spot calculation in `tests/winds.test.ts`.
 
 ## Data sources
