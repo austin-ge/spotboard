@@ -71,7 +71,7 @@ export const CONFIG: DropzoneConfig = {
   // Headings are GPS tracks, magnetic. Into the wind: { mode: "AUTO" }
   // Always the same: { mode: "FIXED", headingDeg: 280 }
   // Whichever of two is more into the wind: { mode: "RUNWAY", headingsDeg: [80, 260] }
-  heading: { mode: "AUTO" },
+  heading: { mode: "RUNWAY", headingsDeg: [80, 260] },
   drift: {
     canopyForwardSpeedMph: 25,
     canopyDescentRateMph: 15,
