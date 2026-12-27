@@ -22,7 +22,7 @@ export const DZ = {
 };
 
 /** Tail numbers of our jump planes, e.g. ["N12345"]. These are highlighted on the map. */
-export const JUMP_PLANES: string[] = [];
+export const JUMP_PLANES: string[] = ["N692DA", "N693DA", "N694DA", "N698DA"];
 
 export const MAP_ZONES: MapZone[] = [
   {
