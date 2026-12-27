@@ -3,7 +3,7 @@ import test from "node:test";
 import { CONFIG } from "@/lib/config";
 import { parseStation } from "@/lib/surface";
 import { parseForecast, type ForecastResponse } from "@/lib/winds/forecast";
-import { computeJumpRun, trueAirspeed } from "@/lib/winds/jumprun";
+import { computeJumpRun, findStrongWinds, trueAirspeed } from "@/lib/winds/jumprun";
 import type { WindLayer } from "@/lib/winds/types";
 
 const FT = 3.28084;
@@ -115,6 +115,20 @@ test("a set of two runs doesn't flip on a small wind change", () => {
   assert.equal(pick(20, 355, 260), 260); // under 2 kt of tailwind
   assert.equal(pick(20, 10, 260), 80); // 7 kt of tailwind
   assert.equal(pick(20, 355, 123), 80); // not one of the runs
+});
+
+test("strong upper winds give a notice with the run into the wind", () => {
+  const config = { ...CONFIG, magneticVariationWestDeg: 0, strongUpperWindKts: 35,
+    heading: { mode: "FIXED" as const, headingDeg: 270 } };
+  const check = (kt: number, from: number) =>
+    findStrongWinds(uniform(kt, from), computeJumpRun(uniform(kt, from), config), config);
+  assert.equal(check(34, 0), null);
+  assert.equal(check(35, 0)!.crosswindKts, 35); // from the right, facing west
+  assert.equal(check(35, 180)!.crosswindKts, -35);
+  assert.equal(check(40, 0)!.intoWind!.headingDeg, 360);
+  // Strong winds only lower down are not upper winds
+  const low = uniform(10, 0).map((l) => (l.altitudeFt < 9000 ? { ...l, speedKts: 50 } : l));
+  assert.equal(findStrongWinds(low, computeJumpRun(low, config), config), null);
 });
 
 test("the pilot gets a magnetic heading, the drift uses the true one", () => {

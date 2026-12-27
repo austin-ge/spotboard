@@ -1,5 +1,5 @@
 import { CONFIG, DZ } from "@/lib/config";
-import { computeJumpRun } from "./jumprun";
+import { computeJumpRun, findStrongWinds } from "./jumprun";
 import { fromVector, interpolate, toVector, type WindSample } from "./vector";
 import type { WindLayer, WindsData } from "./types";
 
@@ -110,9 +110,11 @@ export async function getWinds(): Promise<WindsData> {
   if (!res.ok) throw new Error(`Open-Meteo returned ${res.status}`);
 
   const layers = parseForecast(await res.json(), DZ.fieldElevationFt);
+  const jumpRun = computeJumpRun(layers, CONFIG, recentWinds()?.jumpRun.headingDeg);
   cached = {
     layers,
-    jumpRun: computeJumpRun(layers, CONFIG, recentWinds()?.jumpRun.headingDeg),
+    jumpRun,
+    strongWinds: findStrongWinds(layers, jumpRun, CONFIG),
     fetchedAt: Date.now(),
   };
   return cached;

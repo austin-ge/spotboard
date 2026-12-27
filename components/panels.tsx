@@ -8,7 +8,7 @@ import { timeAgo, useNow } from "@/lib/hooks/useNow";
 import { METAR_OLD_MS, type Metar } from "@/lib/metar";
 import { MPH_TO_KTS, SURFACE_STALE_MS } from "@/lib/surface";
 import { cardinal, describeOffset, windColor } from "@/lib/winds/display";
-import type { JumpRunResult, SurfaceWind, WindLayer } from "@/lib/winds/types";
+import type { JumpRunResult, StrongWinds, SurfaceWind, WindLayer } from "@/lib/winds/types";
 
 function Section({
   title,
@@ -16,7 +16,7 @@ function Section({
   children,
 }: {
   title: string;
-  aside?: string;
+  aside?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -65,6 +65,37 @@ const threeDigits = (deg: number) => String(deg).padStart(3, "0");
 
 const HERO = "leading-none font-mono font-bold tabular-nums tracking-tight";
 
+/** A notice, not a decision: the board keeps its run and shows the other option */
+export function StrongWindNotice({ winds, jumpRun }: { winds: StrongWinds; jumpRun: JumpRunResult }) {
+  const { layer, crosswindKts, intoWind } = winds;
+  const describe = (run: JumpRunResult) => {
+    const { along, across } = describeOffset(run);
+    const side = across.label === "over the DZ" ? across.label : `${across.value} ${across.label}`;
+    const light = along.value === "0.0 mi" ? "even with DZ" : `${along.value} ${along.label.replace("light ", "")}`;
+    return `${side}, green light ${light}, ${run.groundSpeedKts} kt ground speed, ${run.separationSeconds} s between groups`;
+  };
+  return (
+    <div role="status" className="rounded-lg border-2 border-amber-400 bg-[#1f1a0c]/95 px-4 py-3 text-amber-50 tabular-nums">
+      <p className="text-base 2xl:text-3xl font-bold text-amber-300">
+        Strong upper winds: {layer.speedKts} kt at {layer.altitudeFt.toLocaleString("en-US")} ft
+      </p>
+      <p className="text-sm 2xl:text-xl">
+        From {threeDigits(layer.directionDeg || 360)}&deg; true
+        {Math.abs(crosswindKts) >= 5 &&
+          `, ${Math.abs(crosswindKts)} kt across the run from the ${crosswindKts > 0 ? "right" : "left"}`}
+      </p>
+      {intoWind && intoWind.headingDeg !== jumpRun.headingDeg && (
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm 2xl:text-xl">
+          <dt className="font-bold">{threeDigits(jumpRun.headingDeg)}&deg; planned</dt>
+          <dd>{describe(jumpRun)}</dd>
+          <dt className="font-bold">{threeDigits(intoWind.headingDeg)}&deg; into wind</dt>
+          <dd>{describe(intoWind)}</dd>
+        </dl>
+      )}
+    </div>
+  );
+}
+
 export function JumpRun({ jumpRun, failed }: { jumpRun: JumpRunResult | null; failed: boolean }) {
   if (!jumpRun) {
     return (
@@ -98,14 +129,14 @@ export function JumpRun({ jumpRun, failed }: { jumpRun: JumpRunResult | null; fa
         </div>
       </div>
       {fixed && (
-        <div className="rounded-lg bg-white/[0.04] px-4 py-2 flex items-baseline justify-between">
-          <span className="text-3xl 2xl:text-5xl font-bold text-[#76ff03] tabular-nums">
+        <div className="rounded-lg bg-white/[0.04] px-4 py-2 2xl:py-1 flex items-baseline justify-between">
+          <span className="text-3xl 2xl:text-[2.75rem] 2xl:leading-tight font-bold text-[#76ff03] tabular-nums">
             {across.label === "over the DZ" ? "Over the DZ" : `${across.value} ${across.label.replace(" of DZ", "")}`}
           </span>
           <span className="text-sm 2xl:text-xl text-slate-300">{across.label === "over the DZ" ? "no offset" : "of the DZ"}</span>
         </div>
       )}
-      <div className={`grid ${fixed ? "grid-cols-2" : "grid-cols-3"} gap-2 pt-1`}>
+      <div className={`grid ${fixed ? "grid-cols-2" : "grid-cols-3"} gap-2 pt-1 2xl:pt-0`}>
         <Stat {...along} />
         {!fixed && <Stat {...across} />}
         <Stat value={`${groundSpeedKts} kt`} label="ground speed" />
@@ -163,8 +194,8 @@ export function JumpPlanes({ data, failed }: { data: AircraftData | null; failed
   const lastRun =
     last && `${last.actualKts} kt actual, ${last.predictedKts} predicted, ${last.tailNumber} ${timeAgo(last.at, now)}`;
   return (
-    <Section title="Jump planes">
-      {lastRun && <p className="text-sm 2xl:text-lg text-slate-300 tabular-nums">Last jump run: {lastRun}</p>}
+    <Section title="Jump planes" aside={lastRun && <span className="hidden 2xl:inline">Last run: {lastRun}</span>}>
+      {lastRun && <p className="2xl:hidden text-sm text-slate-300 tabular-nums">Last jump run: {lastRun}</p>}
       {planes.length === 0 && (
         <Note>{failed ? "Plane tracking offline" : data ? "None in the air" : "Looking for planes"}</Note>
       )}

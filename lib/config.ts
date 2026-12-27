@@ -72,6 +72,8 @@ export const CONFIG: DropzoneConfig = {
   // Always the same: { mode: "FIXED", headingDeg: 280 }
   // Whichever of two is more into the wind: { mode: "RUNWAY", headingsDeg: [80, 260] }
   heading: { mode: "RUNWAY", headingsDeg: [80, 260] },
+  // Show a notice when any wind from 10,000 ft to exit altitude reaches this
+  strongUpperWindKts: 35,
   drift: {
     canopyForwardSpeedMph: 25,
     canopyDescentRateMph: 15,

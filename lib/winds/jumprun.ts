@@ -1,5 +1,5 @@
 import { fromVector, interpolate, toVector, type WindSample, type WindVector } from "./vector";
-import type { DropzoneConfig, HeadingConfig, JumpRunResult, WindLayer } from "./types";
+import type { DropzoneConfig, HeadingConfig, JumpRunResult, StrongWinds, WindLayer } from "./types";
 
 const KTS_TO_MPH = 1.15078;
 const FT_PER_MILE = 5280;
@@ -146,5 +146,26 @@ export function computeJumpRun(
     crossOffsetMiles: limit(across),
     groundSpeedKts,
     separationSeconds: row[1],
+  };
+}
+
+export function findStrongWinds(
+  layers: WindLayer[],
+  jumpRun: JumpRunResult,
+  config: DropzoneConfig
+): StrongWinds | null {
+  // Round exit altitude up to the next layer, so 13,500 ft includes the wind at 14,000
+  const top = Math.ceil(config.profile.exitAltitudeFt / 1000) * 1000;
+  const layer = layers
+    .filter((l) => l.altitudeFt >= 10000 && l.altitudeFt <= top)
+    .reduce<WindLayer | null>((max, l) => (!max || l.speedKts > max.speedKts ? l : max), null);
+  if (!layer || layer.speedKts < config.strongUpperWindKts) return null;
+
+  const wind = toVector(layer.speedKts, layer.directionDeg);
+  return {
+    layer,
+    crosswindKts: Math.round(relativeTo(wind, jumpRun.headingTrueDeg).fromRight),
+    intoWind:
+      config.heading.mode === "AUTO" ? null : computeJumpRun(layers, { ...config, heading: { mode: "AUTO" } }),
   };
 }

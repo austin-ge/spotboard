@@ -36,6 +36,7 @@ export interface DropzoneConfig {
   magneticVariationWestDeg: number;
   profile: JumpProfile;
   heading: HeadingConfig;
+  strongUpperWindKts: number;
   drift: DriftParams;
   separationTable: [number, number][];
 }
@@ -54,10 +55,21 @@ export interface JumpRunResult {
   separationSeconds: number;
 }
 
+/** Shown when the upper winds are strong, so the manager can decide which way to run */
+export interface StrongWinds {
+  /** The strongest wind from 10,000 ft to exit altitude */
+  layer: WindLayer;
+  /** Across the planned run at that altitude; positive = from the right */
+  crosswindKts: number;
+  /** The run into the wind, when the planned one is a set track */
+  intoWind: JumpRunResult | null;
+}
+
 export interface WindsData {
   layers: WindLayer[];
   /** Worked out once per forecast, so every screen shows the same run */
   jumpRun: JumpRunResult;
+  strongWinds: StrongWinds | null;
   /** unix ms */
   fetchedAt: number;
 }

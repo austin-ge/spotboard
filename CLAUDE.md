@@ -20,6 +20,10 @@ Next.js 16 (App Router), React 19, TypeScript, Mapbox GL JS, Tailwind CSS 4. Dep
 - `components/`: `Board` (page), `panels` (sidebar), `MapView`
 - `app/api/`: `winds`, `surface`, `metar`, `aircraft`, `health`, `spot/skydive-midwest`
 
+## Jump run choice
+
+Always 080 or 260, moved sideways for drift, so the climb and descent pattern is predictable for Milwaukee ATC. In strong upper winds the board shows a notice (`strongUpperWindKts`) with the run into the wind beside it. The manager decides; the board never switches by itself.
+
 ## Screens
 
 Tailwind's `2xl` styles are the 1080p hangar display, which must fit without scrolling and read from a distance. Smaller sizes are phones and laptops. Map labels are HTML markers in `MapView`, styled in `globals.css`.
